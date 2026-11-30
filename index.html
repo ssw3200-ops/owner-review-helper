@@ -716,12 +716,26 @@ function buildReplies(state){
   const tweaks = normalizeTweaks(state.tweaks);
   const cards = [];
 
+  /* 확인 문장은 카드마다 서로 달라야 한다. 방금 누른 카드를 마지막에 배정해서,
+     그 카드만 빈 문장으로 옮겨 가고 나머지 카드 문장은 그대로 둔다. */
+  const ackLen = ackList.length;
+  const last = (typeof state.lastTweak === 'number' && state.lastTweak >= 0 && state.lastTweak < 3) ? state.lastTweak : -1;
+  const order = [0,1,2].filter(k => k !== last);
+  if(last >= 0) order.push(last);
+  const ackIdx = [0,0,0], taken = [];
+  order.forEach(k=>{
+    let idx = ((variants[k] + tweaks[k]) % ackLen + ackLen) % ackLen;
+    let guard = 0;
+    while(taken.indexOf(idx) >= 0 && guard++ < ackLen){ idx = (idx + 1) % ackLen; }
+    ackIdx[k] = idx; taken.push(idx);
+  });
+
   for(let k=0;k<3;k++){
     const v = variants[k];   // 카드마다 고정된 자리 — 인사·마무리 문장이 다른 카드와 겹치지 않는다
     const t = tweaks[k];     // '이 문장만 다시'를 누를 때마다 오르는 값(문장 후보를 넘긴다)
     const greet = (type === 'low') ? LOW_GREET[v] : GREET[tone][v];
-    const ack = ackList[(v + t) % ackList.length];
-    const promise = PROMISE[type][(v + t) % PROMISE[type].length];
+    const ack = ackList[ackIdx[k]];
+    const promise = PROMISE[type][(t + k) % PROMISE[type].length];
     const close = closePool[v % closePool.length];
     cards.push({greet:greet, ack:ack, promise:promise, close:close});
   }
@@ -1217,7 +1231,7 @@ function posterSVG(state){
    ========================================================= */
 const KEY = 'ggm.v1';
 const DEFAULT_STATE = {
-  store:'', industry:'cafe', menu:'', tone:'friendly', type:'praise', review:'', variants:[0,1,2], tweaks:[0,0,0],
+  store:'', industry:'cafe', menu:'', tone:'friendly', type:'praise', review:'', variants:[0,1,2], tweaks:[0,0,0], lastTweak:-1,
   pStore:'', pBenefit:'', pPeriod:'', pUrl:'', color:'green', headline:0
 };
 let state = Object.assign({}, DEFAULT_STATE);
@@ -1368,12 +1382,13 @@ function renderReplies(){
         for(let step=1; step<=5; step++){
           const cand = start.slice();
           cand[i] = (start[i] + step) % 5;
-          const out = buildReplies(Object.assign({}, state, {tweaks: cand}));
+          const out = buildReplies(Object.assign({}, state, {tweaks: cand, lastTweak: i}));
           const txt = out[i] ? out[i].text : '';
           if(!txt || txt === curText || otherText[txt]) continue;
           const ack = txt.split('\n')[1] || '';
           if(strict && otherAck[ack]) continue;
           state.tweaks = cand;
+          state.lastTweak = i;
           return true;
         }
         return false;
