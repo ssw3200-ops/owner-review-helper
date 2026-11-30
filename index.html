@@ -716,14 +716,11 @@ function buildReplies(state){
   const tweaks = normalizeTweaks(state.tweaks);
   const cards = [];
 
-  /* 확인 문장은 카드마다 서로 달라야 한다. 방금 누른 카드를 마지막에 배정해서,
-     그 카드만 빈 문장으로 옮겨 가고 나머지 카드 문장은 그대로 둔다. */
+  /* 확인 문장은 카드마다 서로 달라야 한다. 앞 카드부터 차례로 배정하고,
+     부딪히면 그 카드는 다음 후보로 넘어간다. */
   const ackLen = ackList.length;
-  const last = (typeof state.lastTweak === 'number' && state.lastTweak >= 0 && state.lastTweak < 3) ? state.lastTweak : -1;
-  const order = [0,1,2].filter(k => k !== last);
-  if(last >= 0) order.push(last);
   const ackIdx = [0,0,0], taken = [];
-  order.forEach(k=>{
+  [0,1,2].forEach(k=>{
     let idx = ((variants[k] + tweaks[k]) % ackLen + ackLen) % ackLen;
     let guard = 0;
     while(taken.indexOf(idx) >= 0 && guard++ < ackLen){ idx = (idx + 1) % ackLen; }
@@ -735,7 +732,7 @@ function buildReplies(state){
     const t = tweaks[k];     // '이 문장만 다시'를 누를 때마다 오르는 값(문장 후보를 넘긴다)
     const greet = (type === 'low') ? LOW_GREET[v] : GREET[tone][v];
     const ack = ackList[ackIdx[k]];
-    const promise = PROMISE[type][(t + k) % PROMISE[type].length];
+    const promise = PROMISE[type][k % PROMISE[type].length];
     const close = closePool[v % closePool.length];
     cards.push({greet:greet, ack:ack, promise:promise, close:close});
   }
@@ -1231,7 +1228,7 @@ function posterSVG(state){
    ========================================================= */
 const KEY = 'ggm.v1';
 const DEFAULT_STATE = {
-  store:'', industry:'cafe', menu:'', tone:'friendly', type:'praise', review:'', variants:[0,1,2], tweaks:[0,0,0], lastTweak:-1,
+  store:'', industry:'cafe', menu:'', tone:'friendly', type:'praise', review:'', variants:[0,1,2], tweaks:[0,0,0],
   pStore:'', pBenefit:'', pPeriod:'', pUrl:'', color:'green', headline:0
 };
 let state = Object.assign({}, DEFAULT_STATE);
@@ -1371,24 +1368,26 @@ function renderReplies(){
       const start = normalizeTweaks(state.tweaks).slice();
       const base = buildReplies(state);
       const curText = base[i] ? base[i].text : '';
-      const otherText = {}, otherAck = {};
+      const otherText = {}, otherAck = {}, otherRaw = {};
+      const vs = normalizeVariants(state.variants), tw0 = normalizeTweaks(state.tweaks);
       base.forEach((r, j)=>{
         if(j === i) return;
         otherText[r.text] = 1;
         const L = r.text.split('\n');
         if(L[1]) otherAck[L[1]] = 1;
+        otherRaw[(vs[j] + tw0[j]) % 5] = 1;
       });
       const tryOnce = (strict)=>{
         for(let step=1; step<=5; step++){
           const cand = start.slice();
           cand[i] = (start[i] + step) % 5;
-          const out = buildReplies(Object.assign({}, state, {tweaks: cand, lastTweak: i}));
+          const out = buildReplies(Object.assign({}, state, {tweaks: cand}));
           const txt = out[i] ? out[i].text : '';
           if(!txt || txt === curText || otherText[txt]) continue;
+          if(otherRaw[(vs[i] + cand[i]) % 5]) continue;   // 다른 카드 자리를 밀어내지 않는 값만 고른다
           const ack = txt.split('\n')[1] || '';
           if(strict && otherAck[ack]) continue;
           state.tweaks = cand;
-          state.lastTweak = i;
           return true;
         }
         return false;
