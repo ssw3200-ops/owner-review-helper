@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>가게말 · 사장님 1분 리뷰 답글 · 영수증 이벤트</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230f6b4f'/%3E%3Cpath d='M14 17h36a4 4 0 014 4v20a4 4 0 01-4 4H30l-11 9v-9h-5a4 4 0 01-4-4V21a4 4 0 014-4z' fill='%23fff'/%3E%3Cpath d='M32 24l3.2 6.6 7.3 1-5.3 5.1 1.3 7.2-6.5-3.4-6.5 3.4 1.3-7.2-5.3-5.1 7.3-1z' fill='%230f6b4f'/%3E%3C/svg%3E">
 <style>
   :root{
     --ink:#1c2a23;
@@ -362,7 +363,23 @@ const $ = (s, r=document) => r.querySelector(s);
 const $$ = (s, r=document) => Array.prototype.slice.call(r.querySelectorAll(s));
 const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 const esc = (s) => String(s==null?'':s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fill = (tpl, ctx) => String(tpl).replace(/\{(\w+)\}/g, (m,k) => (ctx[k]==null? '': ctx[k]));
+const fill = (tpl, ctx) => String(tpl)
+  .replace(/\{(store|menu)\}(을|를|이|가|은|는)/g, (m,k,p) => {
+    const word = String(ctx[k]||'');
+    const batch = hasBatchim(word);
+    const out = batch ? (JOSA_WITH[p] || p) : (JOSA_WITHOUT[p] || p);
+    return word + out;
+  })
+  .replace(/\{(\w+)\}/g, (m,k) => (ctx[k]==null? '': ctx[k]));
+function hasBatchim(word){
+  const s = String(word||'').trim();
+  if(!s) return false;
+  const c = s.charCodeAt(s.length - 1);
+  if(c < 0xAC00 || c > 0xD7A3) return false;
+  return ((c - 0xAC00) % 28) !== 0;
+}
+const JOSA_WITH = {'를':'을','가':'이','는':'은'};
+const JOSA_WITHOUT = {'을':'를','이':'가','은':'는'};
 
 /* =========================================================
    1. 업종 · 리뷰 소재 사전
@@ -397,7 +414,7 @@ const TOPICS = [
   {key:'taste', words:['맛있','맛나','맛집','맛은','맛이','맛도','존맛','꿀맛','맛나요','별로','맛없','노맛','실망'],
    noun:'맛', praise:'맛으로 알아봐 주시니 저희가 제일 기분 좋은 순간이에요.',
    fix:'맛이 기대에 못 미쳤다니 마음이 무겁습니다.'},
-  {key:'season', words:['짜','싱거','심심하','간이','느끼','비리','불향','태워'],
+  {key:'season', words:['짜','짰','짠','싱거','싱겁','심심하','간이','느끼','비리','불향','태워','차가','식었'],
    noun:'간', praise:'간이 딱 맞았다니 다행이에요.',
    fix:'간이 맞지 않았다니 죄송합니다. 레시피를 다시 맞춰 보겠습니다.'},
   {key:'menu', words:['메뉴','라떼','아메리카노','케이크','디저트','빵','커피','파스타','찌개','국밥','시술','커트','염색'],
@@ -512,28 +529,56 @@ const PROMISE = {
   ],
 };
 
+/* 마무리 문장은 카드별로 다른 풀에서 고른다(세 카드가 같은 문장으로 끝나면 복붙 티가 난다). */
 const CLOSE = {
   praise:{
-    friendly:'또 들러 주세요! - {store} 드림',
-    polite:'다음에도 정성으로 모시겠습니다. 감사합니다. - {store} 드림',
-    playful:'다음에 또 들러 주세요 ㅎㅎ - {store}'
+    friendly:['또 들러 주세요! - {store} 드림', '오늘도 좋은 하루 보내세요 :) - {store}', '언제든 편하게 들러 주세요. - {store}'],
+    polite:['늘 정성으로 모시겠습니다. 감사합니다. - {store} 드림', '보내 주신 마음 잊지 않겠습니다. - {store} 드림', '한 번 더 인사드립니다. 고맙습니다. - {store}'],
+    playful:['또 들러 주세요 ㅎㅎ - {store}', '오늘 기분 좋게 마무리하세요 ㅎㅎ - {store}', '자리 비워 둘게요 ㅎㅎ - {store}']
   },
   low:{
-    friendly:'불편 드린 점 꼭 기억하고 있겠습니다. - {store} 드림',
-    polite:'부족한 부분은 꼭 고쳐 두겠습니다. 감사합니다. - {store} 드림',
-    playful:'한 번만 더 기회 주세요. - {store}'
+    friendly:['불편 드린 점 꼭 기억하고 있겠습니다. - {store} 드림', '한 번만 더 기회 주시면 달라진 모습 보여 드릴게요. - {store} 드림', '말씀 주셔서 정말 고맙습니다. - {store}'],
+    polite:['부족한 부분은 꼭 고쳐 두겠습니다. - {store} 드림', '다시 찾아 주실 수 있도록 준비하겠습니다. - {store} 드림', '지적해 주신 점 감사히 받겠습니다. - {store}'],
+    playful:['한 번만 더 기회 주세요. - {store}', '이번엔 웃으면서 보내 드리고 싶어요. - {store}', '꼭 만족시켜 드릴게요. - {store}']
   },
   revisit:{
-    friendly:'또 뵙겠습니다! - {store} 드림',
-    polite:'다음 방문에도 정성으로 모시겠습니다. - {store} 드림',
-    playful:'다음에도 반갑게 맞아 드릴게요 ㅎㅎ - {store}'
+    friendly:['또 뵙겠습니다! - {store} 드림', '오늘도 찾아 주셔서 고마워요. - {store}', '편한 시간에 또 들러 주세요. - {store}'],
+    polite:['다음 방문에도 정성으로 모시겠습니다. - {store} 드림', '늘 고맙게 생각하고 있습니다. - {store} 드림', '좋은 하루 되시길 바랍니다. - {store} 드림'],
+    playful:['또 오시면 더 반갑게 맞아 드릴게요 ㅎㅎ - {store}', '단골 자리 하나 비워 둘게요 ㅋㅋ - {store}', '이번엔 다른 메뉴로 놀라 드릴게요 ㅎㅎ - {store}']
   },
   photo:{
-    friendly:'또 예쁜 사진 남기러 와 주세요! - {store} 드림',
-    polite:'다음 방문에도 좋은 순간 담아 가시길 바랍니다. - {store} 드림',
-    playful:'다음 사진도 기대하고 있을게요 ㅎㅎ - {store}'
+    friendly:['또 예쁜 사진 남기러 와 주세요! - {store} 드림', '보내 주신 사진 잘 보고 있어요. 고마워요! - {store}', '다음 컷도 기대할게요 :) - {store}'],
+    polite:['좋은 순간을 담아 주셔서 감사합니다. - {store} 드림', '정성스러운 사진에 힘이 납니다. - {store} 드림', '다음 방문에도 좋은 장면이 있길 바랍니다. - {store}'],
+    playful:['다음 사진도 기대하고 있을게요 ㅎㅎ - {store}', '사진 맛집으로 소문내 주세요 ㅋㅋ - {store}', '이번엔 다른 각도로 한 장 부탁해요 ㅎㅎ - {store}']
   },
 };
+
+/* 앞 문장과 같은 낱말이 겹치는 마무리를 피한다("다음에도 ... 다음에도" 방지) */
+const REPEAT_KEYS = ['다음','감사합니다','감사해요','고맙습니다','정성','기회','뵙','들러','모시','준비','기억','바꾸','고치','기분','사진','좋은'];
+function overlapScore(base, cand){
+  let s = 0;
+  REPEAT_KEYS.forEach(k=>{ if(base.indexOf(k) >= 0 && cand.indexOf(k) >= 0) s++; });
+  return s;
+}
+function pickLine(pool, base, preferIdx, avoid){
+  if(!pool || !pool.length) return '';
+  const start = ((preferIdx|0) % pool.length + pool.length) % pool.length;
+  let best = pool[start], bestScore = Infinity;
+  for(let i=0;i<pool.length;i++){
+    const cand = pool[(start + i) % pool.length];
+    const dup = (avoid && avoid.indexOf(cand) >= 0) ? 1 : 0;
+    const sc = dup * 100 + overlapScore(base, cand) * 10 + i;
+    if(sc < bestScore){ bestScore = sc; best = cand; }
+  }
+  return best;
+}
+function normalizeVariants(vs){
+  const v = (Array.isArray(vs) && vs.length === 3)
+    ? vs.map(x=>((x|0) % 3 + 3) % 3)
+    : [0,1,2];
+  if(v[0] === v[1] || v[1] === v[2] || v[0] === v[2]) return [0,1,2];
+  return v;
+}
 
 const TYPE_NOTE = {
   praise:'칭찬 답글은 <b>짧을수록</b> 좋습니다. 리뷰에 나온 것 하나만 짚고, 재방문 인사로 끝내세요.',
@@ -541,6 +586,70 @@ const TYPE_NOTE = {
   revisit:'재방문 손님에게는 <b>기억하고 있었다</b>는 신호가 제일 큽니다. 단골 혜택을 새로 만들었을 때는 여기에 한 줄 붙여 보세요.',
   photo:'사진 리뷰는 노출에 오래 남습니다. 사진에 나온 것(메뉴·자리·분위기) 중 하나만 짚으면 답글이 훨씬 진짜 같아집니다.',
 };
+
+/* --- 문장 갈래와 긍정·부정 판별 -------------------------------------
+   아쉬운 리뷰에 "직원분은 친절했습니다" 같은 칭찬이 섞여 있으면,
+   마지막에 나온 단어를 그냥 집어 응대 불만으로 오인하기 쉽다.
+   문장(절)으로 나눠 부정 문맥에서만 이슈를 뽑는다. */
+const NEG_CUES = ['아쉬','별로','실망','불편','불친절','불만','짜증','최악','엉망','부족','없었','없어서','안 좋','못 ','더러','지저분','시끄','추웠','더웠','늦','오래 걸','기다','웨이팅','대기','줄이','붐비','만석','자리가 없','비싸','덜 익','태워','짜게','짰','짠맛','싱거','싱겁','느끼','비리','차가','식었','딱딱','불었','ㅠ','ㅜ','힘들','번거','까다'];
+const POS_CUES = ['친절','친근','맛있','맛나','존맛','꿀맛','좋았','좋아','좋네','감사','만족','최고','훌륭','깔끔','깨끗','예쁘','예뻤','편했','편하','재밌','즐거','추천','덕분','잘 먹','감동','뿌듯','기분 좋','또 오'];
+
+function splitClauses(text){
+  return String(text||'').split(/[.!?~\n]+|,|·/).map(s=>s.trim()).filter(Boolean);
+}
+function cueCount(clause, cues){
+  let n = 0;
+  cues.forEach(w=>{ if(clause.indexOf(w) >= 0) n++; });
+  return n;
+}
+function hasNegCue(text){ return cueCount(String(text||''), NEG_CUES) > 0; }
+function isNegativeClause(clause){
+  const neg = cueCount(clause, NEG_CUES), pos = cueCount(clause, POS_CUES);
+  return neg > 0 && neg >= pos;
+}
+
+/* 절 안에서 부정 신호에 가장 가까운 항목을 고른다(동점이면 메뉴보다 구체 항목 우선) */
+function detectTopicIn(clause, menu){
+  let best = null, bestScore = Infinity, bestWord = '';
+  TOPICS.forEach(t=>{
+    if(!t.fix) return;
+    t.words.forEach(w=>{
+      let p = clause.indexOf(w);
+      while(p >= 0){
+        let dist = Infinity;
+        NEG_CUES.forEach(c=>{
+          let q = clause.indexOf(c);
+          while(q >= 0){
+            const d = Math.abs(q - p);
+            if(d < dist) dist = d;
+            q = clause.indexOf(c, q + 1);
+          }
+        });
+        const score = dist + (t.key === 'menu' ? 2 : 0);
+        if(score < bestScore){ bestScore = score; best = t; bestWord = w; }
+        p = clause.indexOf(w, p + 1);
+      }
+    });
+  });
+  if(!best) return null;
+  const noun = fill(best.noun, {menu: (best.noun === '{menu}' ? bestWord : menu)});
+  return {
+    key:best.key, noun:noun, hit:bestWord,
+    praise: fill(best.praise, {menu: (best.noun === '{menu}' ? bestWord : menu)}),
+    fix: fill(best.fix || '', {menu: (best.noun === '{menu}' ? bestWord : menu)})
+  };
+}
+
+/* 부정 문장에서만 이슈를 모은다(순서 유지·중복 제거) */
+function detectIssues(review, menu){
+  const out = [];
+  splitClauses(review).forEach(c=>{
+    if(!isNegativeClause(c)) return;
+    const t = detectTopicIn(c, menu);
+    if(t && !out.some(o=>o.key === t.key)) out.push(t);
+  });
+  return out;
+}
 
 function detectTopic(review, menu, opts){
   const text = String(review||'');
@@ -576,21 +685,36 @@ function buildReplies(state){
   const menu = (state.menu||'').trim() || ind.menu;
   const type = state.type;
   const tone = state.tone;
-  const topic = detectTopic(state.review, menu, {last: type === 'low'});
-  const variants = (state.variants && state.variants.length === 3) ? state.variants : [0,1,2];
 
-  const ctxBase = {store:store, menu:menu};
+  /* 아쉬운 리뷰는 부정 문장에서만 이슈를 집는다(칭찬 문장을 불만으로 오인하지 않게) */
+  const issues = type === 'low' ? detectIssues(state.review, menu) : [];
+  let topic;
+  if(type === 'low'){
+    topic = issues[0] || (hasNegCue(state.review) ? detectTopic(state.review, menu, {last:false}) : null);
+  }else{
+    topic = detectTopic(state.review, menu, {last:false});
+  }
 
-  const out = [];
+  const variants = normalizeVariants(state.variants);
+  const ctx = {
+    store:store, menu:menu,
+    P: topic ? topic.praise : '',
+    N_OR_GENERIC: '',
+    N: topic ? topic.noun : '',
+    F: topic ? topic.fix : ''
+  };
+  const render = c => [c.greet, c.ack, c.promise, c.close]
+    .map(l => fill(l, ctx))
+    .filter(l => l && l.trim())
+    .join('\n');
+
+  const closePool = CLOSE[type][tone] || CLOSE[type].friendly;
+  const cards = [];
+  const usedCloses = [], usedPromises = [];
+
   for(let k=0;k<3;k++){
-    const v = ((variants[k]|0) % 3 + 3) % 3;
-
-    let greet;
-    if(type === 'low'){
-      greet = LOW_GREET[v];
-    }else{
-      greet = GREET[tone][v];
-    }
+    const v = variants[k];
+    const greet = (type === 'low') ? LOW_GREET[v] : GREET[tone][v];
 
     let ack;
     if(type === 'praise'){
@@ -599,28 +723,42 @@ function buildReplies(state){
       else ack = '남겨 주신 말씀은 오늘 직원들과 같이 읽었어요.';
     }else if(type === 'low'){
       if(v === 0) ack = topic && topic.fix ? topic.fix : '남겨 주신 내용은 그냥 넘기지 않으려고 합니다.';
-      else if(v === 1) ack = '남겨 주신 내용 보면서 그날 매장 상황을 처음부터 다시 확인했습니다.';
+      else if(v === 1) ack = (issues[1] && issues[1].fix) ? issues[1].fix : '남겨 주신 내용 보면서 그날 매장 상황을 처음부터 다시 확인했습니다.';
       else ack = '남겨 주신 말씀, 그냥 지나치지 않겠습니다. 먼저 사과드립니다.';
     }else{
       ack = ACK[type][v];
     }
 
-    const promise = PROMISE[type][(v + 1) % 3] || PROMISE[type][v];
-    const close = CLOSE[type][tone] || CLOSE[type].friendly;
-
-    const lines = [greet, ack, promise, close];
-    const text = lines
-      .map(l => fill(l, Object.assign({}, ctxBase, {P:topic?topic.praise:'', N_OR_GENERIC:'', N:topic?topic.noun:'', F:topic?topic.fix:''})))
-      .filter(l => l && l.trim())
-      .join('\n');
-
-    out.push({
-      id:'ABCD'[k],
-      text:text,
-      length:text.replace(/\n/g,'').length
-    });
+    const base = greet + '\n' + ack;
+    const promise = pickLine(PROMISE[type], base, (v + 1) % 3, usedPromises);
+    const close = pickLine(closePool, base + '\n' + promise, v, usedCloses);
+    usedPromises.push(promise); usedCloses.push(close);
+    cards.push({greet:greet, ack:ack, promise:promise, close:close});
   }
-  return out;
+
+  /* 카드끼리 문장이 완전히 겹치면 마무리 → 약속 순서로 다른 문장을 곱라 쓴다 */
+  const texts = [];
+  cards.forEach((c, k)=>{
+    let text = render(c);
+    if(texts.indexOf(text) >= 0){
+      const pools = [['close', closePool], ['promise', PROMISE[type]]];
+      for(let pi=0; pi<pools.length && texts.indexOf(text) >= 0; pi++){
+        const field = pools[pi][0], pool = pools[pi][1];
+        for(let ci=0; ci<pool.length; ci++){
+          const trial = Object.assign({}, c);
+          trial[field] = pool[ci];
+          const t2 = render(trial);
+          if(texts.indexOf(t2) === -1){ cards[k] = trial; text = t2; break; }
+        }
+      }
+    }
+    texts.push(text);
+  });
+
+  return cards.map((c, k)=>{
+    const text = render(c);
+    return {id:'ABCD'[k], text:text, length:text.replace(/\n/g,'').length};
+  });
 }
 
 /* =========================================================
@@ -956,7 +1094,10 @@ function wrapLines(items, maxChars){
 
 function posterSVG(state){
   const store = (state.store||'').trim() || '우리 가게';
-  const benefit = (state.benefit||'').trim() || '혜택을 적어 주세요';
+  const enteredBenefit = (state.benefit||'').trim();
+  const hasBenefit = enteredBenefit.length > 0;
+  /* 혜택을 비워 둔 포스터에도 어색한 문장이 남지 않도록 자연스러운 예시를 쓴다 */
+  const benefit = hasBenefit ? enteredBenefit : '음료 1잔';
   const period = (state.period||'').trim();
   const color = COLORS.find(c=>c.key===state.color) || COLORS[0];
   const accent = color.hex, soft = color.soft;
@@ -1011,7 +1152,7 @@ function posterSVG(state){
   const stepGap = 25;
   const rawUrl = (state.url||'').trim();
   const isWeb = /^https?:\/\//i.test(rawUrl);
-  const benefitShort = benefit.length <= 11;
+  const benefitShort = hasBenefit && benefit.length <= 11;
   let searchName = store;
   if(textUnits(store) > 12){
     const parts = store.split(/\s+/);
@@ -1022,7 +1163,7 @@ function posterSVG(state){
     {t:'결제하고 영수증을 받아 주세요', s:'영수증 전체가 한 장에 보여야 인증돼요'},
     {t:searchTitle,
      s: isWeb ? '아래 QR을 찍으면 바로 열려요' : '매장명으로 검색해도 됩니다'},
-    {t:'영수증 리뷰 쓰고 직원에게 보여 주세요', s: benefitShort ? ('확인하고 ' + benefit + ' 드려요') : '확인하고 혜택을 드려요'}
+    {t:'영수증 리뷰 쓰고 직원에게 보여 주세요', s: hasBenefit ? (benefitShort ? '확인하고 ' + benefit + ' 드려요' : '확인하고 혜택을 드려요') : '확인하고 음료 1잔을 드려요'}
   ];
   let stepsSvg = '';
   steps.forEach((st, i)=>{
@@ -1083,7 +1224,7 @@ function posterSVG(state){
     '<text x="18" y="14" font-size="5" fill="#ffffff" fill-opacity="0.85" letter-spacing="1.8">REVIEW EVENT · 영수증 리뷰</text>'+
     headLinesSvg+
     '<rect x="18" y="'+boxY.toFixed(2)+'" width="174" height="'+boxH+'" rx="6" fill="'+soft+'" stroke="'+accent+'" stroke-opacity="0.22"/>'+
-    '<text x="26" y="'+(boxY+11).toFixed(2)+'" font-size="4.8" fill="'+accent+'" letter-spacing="2.2" font-weight="700">혜택</text>'+
+    '<text x="26" y="'+(boxY+11).toFixed(2)+'" font-size="4.8" fill="'+accent+'" letter-spacing="2.2" font-weight="700">혜택'+(hasBenefit ? '' : ' · 예시')+'</text>'+
     benefitSvg+
     '<text x="18" y="'+stepsLabelY.toFixed(2)+'" font-size="5.4" fill="#8c8578" letter-spacing="1.4" font-weight="700">이렇게 하시면 돼요</text>'+
     stepsSvg+
@@ -1240,7 +1381,12 @@ function renderReplies(){
     edit.className = 'btn small';
     edit.textContent = '이 문장만 다시';
     edit.addEventListener('click', ()=>{
-      state.variants[i] = ((state.variants[i]|0) + 1) % 3;
+      const cur = ((state.variants[i]|0) % 3 + 3) % 3;
+      const used = state.variants.filter((_, j)=>j !== i).map(x=>((x|0) % 3 + 3) % 3);
+      for(let step=1; step<=3; step++){
+        const cand = (cur + step) % 3;
+        if(used.indexOf(cand) === -1){ state.variants[i] = cand; break; }
+      }
       renderReplies(); saveState();
     });
     acts.appendChild(copy); acts.appendChild(edit);
@@ -1364,7 +1510,7 @@ function bind(){
     renderReplies(); saveState();
   });
   $('#reroll').addEventListener('click', ()=>{
-    state.variants = state.variants.map(v => ((v|0) + 1) % 3);
+    state.variants = normalizeVariants(state.variants).map(v => (v + 1) % 3);
     renderReplies(); saveState();
   });
 
