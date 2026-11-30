@@ -484,27 +484,45 @@ const LOW_GREET = [
 ];
 
 const ACK = {
-  praise:[
-    '{P}',
-    '{N_OR_GENERIC}',
-    '남겨 주신 말씀은 오늘 직원들과 같이 읽었어요.'
-  ],
-  low:[
-    '{F}',
-    '남겨 주신 내용 보면서 {N} 부분을 다시 확인했습니다.',
-    '{F} 먼저 사과드립니다.'
-  ],
   revisit:[
     '다시 찾아 주셨다니 저도 반갑습니다.',
     '또 오셨다는 말이 저한테는 제일 기분 좋은 소식이에요.',
-    '지난번에 이어 또 찾아 주셔서 감사합니다.'
+    '지난번에 이어 또 찾아 주셔서 감사합니다.',
+    '다시 뵙게 되어 반가웠습니다.',
+    '와 주신 시간이 아깝지 않으셨으면 좋겠어요.'
   ],
   photo:[
     '사진까지 남겨 주시다니 감사해요. 덕분에 처음 오시는 손님도 가게 분위기를 미리 볼 수 있게 됐어요.',
     '보내 주신 사진 다시 봤는데 {menu} 사진이 참 잘 나왔더라고요.',
-    '사진 리뷰는 저희한테 제일 큰 힘이에요. 글보다 사진을 먼저 보게 되거든요.'
+    '사진 리뷰는 저희한테 제일 큰 힘이에요. 글보다 사진을 먼저 보게 되거든요.',
+    '사진 덕분에 가게가 더 살아 보이네요.',
+    '사진 남겨 주시는 손님은 저도 꼭 기억합니다.'
   ],
 };
+
+/* 카드마다 돌려 쓸 확인 문장 풀. 3개보다 넣어 두어야 '이 문장만 다시'를 눌렀을 때
+   다른 카드와 같지 않은 새 문장이 나온다. */
+function ackPool(type, topic, issues){
+  if(type === 'praise'){
+    return [
+      topic ? topic.praise : '정성껏 준비한 걸 알아봐 주셔서 기뻐요.',
+      topic ? '리뷰에 '+topic.noun+' 이야기까지 적어 주셔서 잘 읽었어요.' : '리뷰를 처음부터 끝까지 읽었어요.',
+      '남겨 주신 말씀은 오늘 직원들과 같이 읽었어요.',
+      '이런 리뷰 한 줄이 하루 종일 힘이 됩니다.',
+      '기분 좋은 말씀 남겨 주셔서 저도 기분이 좋아요.'
+    ];
+  }
+  if(type === 'low'){
+    return [
+      topic && topic.fix ? topic.fix : '남겨 주신 내용은 그냥 넘기지 않으려고 합니다.',
+      (issues[1] && issues[1].fix) ? issues[1].fix : '그날 매장 상황을 처음부터 다시 확인했습니다.',
+      '남겨 주신 말씀, 그냥 지나치지 않겠습니다. 먼저 사과드립니다.',
+      topic ? (topic.noun + ' 부분은 제가 직접 챙겨 보겠습니다.') : '말씀하신 부분은 제가 직접 확인하겠습니다.',
+      '불편을 드려 죄송합니다. 어디서부터 어긋났는지 확인하고 있습니다.'
+    ];
+  }
+  return ACK[type];
+}
 
 const PROMISE = {
   praise:[
@@ -578,6 +596,10 @@ function normalizeVariants(vs){
     : [0,1,2];
   if(v[0] === v[1] || v[1] === v[2] || v[0] === v[2]) return [0,1,2];
   return v;
+}
+function normalizeTweaks(ts){
+  const t = (Array.isArray(ts) && ts.length === 3) ? ts.map(x=>Math.abs(x|0) % 5) : [0,0,0];
+  return t;
 }
 
 const TYPE_NOTE = {
@@ -709,25 +731,16 @@ function buildReplies(state){
     .join('\n');
 
   const closePool = CLOSE[type][tone] || CLOSE[type].friendly;
+  const ackList = ackPool(type, topic, issues);
+  const tweaks = normalizeTweaks(state.tweaks);
   const cards = [];
   const usedCloses = [], usedPromises = [];
 
   for(let k=0;k<3;k++){
     const v = variants[k];
+    const t = tweaks[k];
     const greet = (type === 'low') ? LOW_GREET[v] : GREET[tone][v];
-
-    let ack;
-    if(type === 'praise'){
-      if(v === 0) ack = topic ? topic.praise : '정성껏 준비한 걸 알아봐 주셔서 기뻐요.';
-      else if(v === 1) ack = topic ? '리뷰에 '+topic.noun+' 이야기까지 적어 주셔서 잘 읽었어요.' : '리뷰를 처음부터 끝까지 읽었어요.';
-      else ack = '남겨 주신 말씀은 오늘 직원들과 같이 읽었어요.';
-    }else if(type === 'low'){
-      if(v === 0) ack = topic && topic.fix ? topic.fix : '남겨 주신 내용은 그냥 넘기지 않으려고 합니다.';
-      else if(v === 1) ack = (issues[1] && issues[1].fix) ? issues[1].fix : '남겨 주신 내용 보면서 그날 매장 상황을 처음부터 다시 확인했습니다.';
-      else ack = '남겨 주신 말씀, 그냥 지나치지 않겠습니다. 먼저 사과드립니다.';
-    }else{
-      ack = ACK[type][v];
-    }
+    const ack = ackList[(v + t) % ackList.length];
 
     const base = greet + '\n' + ack;
     const promise = pickLine(PROMISE[type], base, (v + 1) % 3, usedPromises);
@@ -741,7 +754,7 @@ function buildReplies(state){
   cards.forEach((c, k)=>{
     let text = render(c);
     if(texts.indexOf(text) >= 0){
-      const pools = [['close', closePool], ['promise', PROMISE[type]]];
+      const pools = [['ack', ackList], ['close', closePool], ['promise', PROMISE[type]]];
       for(let pi=0; pi<pools.length && texts.indexOf(text) >= 0; pi++){
         const field = pools[pi][0], pool = pools[pi][1];
         for(let ci=0; ci<pool.length; ci++){
@@ -1246,7 +1259,7 @@ function posterSVG(state){
    ========================================================= */
 const KEY = 'ggm.v1';
 const DEFAULT_STATE = {
-  store:'', industry:'cafe', menu:'', tone:'friendly', type:'praise', review:'', variants:[0,1,2],
+  store:'', industry:'cafe', menu:'', tone:'friendly', type:'praise', review:'', variants:[0,1,2], tweaks:[0,0,0],
   pStore:'', pBenefit:'', pPeriod:'', pUrl:'', color:'green', headline:0
 };
 let state = Object.assign({}, DEFAULT_STATE);
@@ -1381,12 +1394,11 @@ function renderReplies(){
     edit.className = 'btn small';
     edit.textContent = '이 문장만 다시';
     edit.addEventListener('click', ()=>{
-      const cur = ((state.variants[i]|0) % 3 + 3) % 3;
-      const used = state.variants.filter((_, j)=>j !== i).map(x=>((x|0) % 3 + 3) % 3);
-      for(let step=1; step<=3; step++){
-        const cand = (cur + step) % 3;
-        if(used.indexOf(cand) === -1){ state.variants[i] = cand; break; }
-      }
+      /* 카드마다 문장 후보를 한 칸씩 넘긴다. 다른 카드에 이미 쓰인 문장이면
+         render 단계에서 다시 다른 후보로 바꿔 3개가 서로 달라진다. */
+      const tw = normalizeTweaks(state.tweaks);
+      tw[i] = (tw[i] + 1) % 5;
+      state.tweaks = tw;
       renderReplies(); saveState();
     });
     acts.appendChild(copy); acts.appendChild(edit);
