@@ -571,25 +571,6 @@ const CLOSE = {
   },
 };
 
-/* 앞 문장과 같은 낱말이 겹치는 마무리를 피한다("다음에도 ... 다음에도" 방지) */
-const REPEAT_KEYS = ['다음','감사합니다','감사해요','고맙습니다','정성','기회','뵙','들러','모시','준비','기억','바꾸','고치','기분','사진','좋은'];
-function overlapScore(base, cand){
-  let s = 0;
-  REPEAT_KEYS.forEach(k=>{ if(base.indexOf(k) >= 0 && cand.indexOf(k) >= 0) s++; });
-  return s;
-}
-function pickLine(pool, base, preferIdx, avoid){
-  if(!pool || !pool.length) return '';
-  const start = ((preferIdx|0) % pool.length + pool.length) % pool.length;
-  let best = pool[start], bestScore = Infinity;
-  for(let i=0;i<pool.length;i++){
-    const cand = pool[(start + i) % pool.length];
-    const dup = (avoid && avoid.indexOf(cand) >= 0) ? 1 : 0;
-    const sc = dup * 100 + overlapScore(base, cand) * 10 + i;
-    if(sc < bestScore){ bestScore = sc; best = cand; }
-  }
-  return best;
-}
 function normalizeVariants(vs){
   const v = (Array.isArray(vs) && vs.length === 3)
     ? vs.map(x=>((x|0) % 3 + 3) % 3)
@@ -734,39 +715,16 @@ function buildReplies(state){
   const ackList = ackPool(type, topic, issues);
   const tweaks = normalizeTweaks(state.tweaks);
   const cards = [];
-  const usedCloses = [], usedPromises = [];
 
   for(let k=0;k<3;k++){
-    const v = variants[k];
-    const t = tweaks[k];
+    const v = variants[k];   // 카드마다 고정된 자리 — 인사·마무리 문장이 다른 카드와 겹치지 않는다
+    const t = tweaks[k];     // '이 문장만 다시'를 누를 때마다 오르는 값(문장 후보를 넘긴다)
     const greet = (type === 'low') ? LOW_GREET[v] : GREET[tone][v];
     const ack = ackList[(v + t) % ackList.length];
-
-    const base = greet + '\n' + ack;
-    const promise = pickLine(PROMISE[type], base, (v + 1) % 3, usedPromises);
-    const close = pickLine(closePool, base + '\n' + promise, v, usedCloses);
-    usedPromises.push(promise); usedCloses.push(close);
+    const promise = PROMISE[type][(v + t) % PROMISE[type].length];
+    const close = closePool[v % closePool.length];
     cards.push({greet:greet, ack:ack, promise:promise, close:close});
   }
-
-  /* 카드끼리 문장이 완전히 겹치면 마무리 → 약속 순서로 다른 문장을 곱라 쓴다 */
-  const texts = [];
-  cards.forEach((c, k)=>{
-    let text = render(c);
-    if(texts.indexOf(text) >= 0){
-      const pools = [['ack', ackList], ['close', closePool], ['promise', PROMISE[type]]];
-      for(let pi=0; pi<pools.length && texts.indexOf(text) >= 0; pi++){
-        const field = pools[pi][0], pool = pools[pi][1];
-        for(let ci=0; ci<pool.length; ci++){
-          const trial = Object.assign({}, c);
-          trial[field] = pool[ci];
-          const t2 = render(trial);
-          if(texts.indexOf(t2) === -1){ cards[k] = trial; text = t2; break; }
-        }
-      }
-    }
-    texts.push(text);
-  });
 
   return cards.map((c, k)=>{
     const text = render(c);
@@ -1394,11 +1352,33 @@ function renderReplies(){
     edit.className = 'btn small';
     edit.textContent = '이 문장만 다시';
     edit.addEventListener('click', ()=>{
-      /* 카드마다 문장 후보를 한 칸씩 넘긴다. 다른 카드에 이미 쓰인 문장이면
-         render 단계에서 다시 다른 후보로 바꿔 3개가 서로 달라진다. */
-      const tw = normalizeTweaks(state.tweaks);
-      tw[i] = (tw[i] + 1) % 5;
-      state.tweaks = tw;
+      /* 카드마다 문장 후보를 한 칸씩 넘긴다. 다른 카드와 같은 문장이 되면
+         다음 후보로 건너뛰고, 바뀌는 문장이 있으면 바로 적용한다. */
+      const start = normalizeTweaks(state.tweaks).slice();
+      const base = buildReplies(state);
+      const curText = base[i] ? base[i].text : '';
+      const otherText = {}, otherAck = {};
+      base.forEach((r, j)=>{
+        if(j === i) return;
+        otherText[r.text] = 1;
+        const L = r.text.split('\n');
+        if(L[1]) otherAck[L[1]] = 1;
+      });
+      const tryOnce = (strict)=>{
+        for(let step=1; step<=5; step++){
+          const cand = start.slice();
+          cand[i] = (start[i] + step) % 5;
+          const out = buildReplies(Object.assign({}, state, {tweaks: cand}));
+          const txt = out[i] ? out[i].text : '';
+          if(!txt || txt === curText || otherText[txt]) continue;
+          const ack = txt.split('\n')[1] || '';
+          if(strict && otherAck[ack]) continue;
+          state.tweaks = cand;
+          return true;
+        }
+        return false;
+      };
+      if(!tryOnce(true)) tryOnce(false);
       renderReplies(); saveState();
     });
     acts.appendChild(copy); acts.appendChild(edit);
